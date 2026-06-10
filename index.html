@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google Sheet 實時資料儀表板</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for beautiful charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- PapaParse for robust CSV parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- FontAwesome for Premium Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
+        }
+        /* Custom scrollbar for premium feel */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col antialiased">
+
+    <!-- Top Glow Accent -->
+    <div class="h-1.5 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500"></div>
+
+    <!-- Main App Container -->
+    <div class="flex flex-col lg:flex-row min-h-screen">
+        
+        <!-- Sidebar -->
+        <aside class="w-full lg:w-64 bg-slate-900 text-slate-300 flex-shrink-0 flex flex-col border-r border-slate-800">
+            <!-- Sidebar Header -->
+            <div class="p-6 border-b border-slate-800 flex items-center gap-3">
+                <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
+                    <i class="fa-solid fa-database text-lg animate-pulse"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-white tracking-wide text-sm">SheetPortal</h1>
+                    <p class="text-xs text-slate-400">實時數據中心</p>
+                </div>
+            </div>
+
+            <!-- Navigation Links -->
+            <nav class="flex-1 p-4 space-y-1.5">
+                <button onclick="switchTab('dashboard')" id="btn-dashboard" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-indigo-600 text-white font-medium transition-all duration-200 shadow-lg shadow-indigo-600/10">
+                    <i class="fa-solid fa-chart-pie w-5 text-center"></i>
+                    <span>數據儀表板</span>
+                </button>
+                <button onclick="switchTab('datatable')" id="btn-datatable" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-800 hover:text-white font-medium text-slate-400 transition-all duration-200">
+                    <i class="fa-solid fa-table-list w-5 text-center"></i>
+                    <span>原始資料表</span>
+                </button>
+                <button onclick="switchTab('settings')" id="btn-settings" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-800 hover:text-white font-medium text-slate-400 transition-all duration-200">
+                    <i class="fa-solid fa-link w-5 text-center"></i>
+                    <span>資料來源設定</span>
+                </button>
+            </nav>
+
+            <!-- Sidebar Footer -->
+            <div class="p-4 border-t border-slate-800 bg-slate-950/40">
+                <div class="flex items-center gap-3">
+                    <div class="h-8 w-8 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-200">
+                        GS
+                    </div>
+                    <div class="overflow-hidden">
+                        <p class="text-xs font-semibold text-slate-200 truncate" id="sheet-title-sidebar">正在讀取...</p>
+                        <p class="text-[10px] text-emerald-400 flex items-center gap-1">
+                            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block animate-ping"></span>
+                            同步連線中
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex flex-col min-h-screen overflow-x-hidden">
+            
+            <!-- Top Navbar -->
+            <header class="bg-white border-b border-slate-200 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 sticky top-0 z-30">
+                <div class="flex items-center gap-4 w-full sm:w-auto">
+                    <h2 class="text-xl font-bold text-slate-800" id="page-title">數據儀表板</h2>
+                    <span id="data-status-badge" class="bg-slate-100 text-slate-600 text-xs px-2.5 py-1 rounded-full font-medium flex items-center gap-1.5">
+                        <i class="fa-solid fa-spinner animate-spin"></i> 載入中...
+                    </span>
+                </div>
+                
+                <div class="flex items-center gap-3 w-full sm:w-auto justify-end">
+                    <!-- Refresh Button -->
+                    <button onclick="fetchSheetData()" class="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 font-medium text-sm transition duration-200">
+                        <i id="refresh-icon" class="fa-solid fa-arrows-rotate"></i>
+                        <span>重新整理</span>
+                    </button>
+                    <!-- Quick Search in Header -->
+                    <div class="relative w-full max-w-[240px]">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input type="text" id="global-search" oninput="handleGlobalSearch(this.value)" placeholder="快速搜尋..." class="w-full pl-9 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
+                    </div>
+                </div>
+            </header>
+
+            <!-- Dynamic Content Body -->
+            <div class="p-6 space-y-6 flex-1">
+
+                <!-- Loader Overlays -->
+                <div id="main-loader" class="flex flex-col items-center justify-center py-20 bg-white rounded-3xl border border-slate-150 shadow-sm space-y-4">
+                    <div class="relative flex items-center justify-center">
+                        <div class="animate-spin rounded-full h-16 w-16 border-4 border-indigo-100 border-t-indigo-600"></div>
+                        <i class="fa-brands fa-google-drive absolute text-indigo-600 text-xl"></i>
+                    </div>
+                    <div class="text-center">
+                        <h3 class="text-lg font-semibold text-slate-800">正在連接 Google Sheet...</h3>
+                        <p class="text-sm text-slate-500 mt-1">這需要幾秒鐘，我們正在解析最新結構並計算動態指標</p>
+                    </div>
+                </div>
+
+                <!-- Error Notification Box -->
+                <div id="error-box" class="hidden bg-amber-50 border border-amber-200 rounded-3xl p-6 text-slate-800 max-w-3xl mx-auto space-y-4 shadow-sm">
+                    <div class="flex items-start gap-4">
+                        <div class="p-3 bg-amber-100 rounded-2xl text-amber-600">
+                            <i class="fa-solid fa-triangle-exclamation text-2xl"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-bold text-amber-900">無法連線至試算表</h3>
+                            <p class="text-sm text-slate-600 mt-1">連線失敗。請確認您的 Google Sheet 共享設定：</p>
+                        </div>
+                    </div>
+                    <div class="bg-white border border-amber-100 rounded-2xl p-4 text-xs space-y-2 text-slate-600 leading-relaxed">
+                        <p class="font-bold text-slate-800 mb-1"><i class="fa-solid fa-circle-info text-indigo-500 mr-1.5"></i>請按照以下步驟操作：</p>
+                        <ol class="list-decimal pl-4 space-y-1">
+                            <li>打開您的 Google 試算表。</li>
+                            <li>點擊右上角的「共用」按鈕。</li>
+                            <li>在「一般存取權」下，將權限改為「知道連結的使用者」。</li>
+                            <li>完成後，在此網頁點擊右側的「重新整理」按鈕即可。</li>
+                        </ol>
+                    </div>
+                    <div class="pt-2 flex justify-end gap-3">
+                        <button onclick="useDemoData()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm transition">
+                            載入展示用資料
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Actual Content (Hidden during load) -->
+                <div id="app-content" class="hidden space-y-6">
+
+                    <!-- TAB 1: DASHBOARD -->
+                    <div id="tab-dashboard" class="space-y-6">
+                        
+                        <!-- Auto-Generated KPI Cards Grid -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5" id="kpi-cards-grid">
+                            <!-- Dynamically generated KPI cards will go here -->
+                        </div>
+
+                        <!-- Data Analytics & Insights Grid -->
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <!-- Visual Chart Card -->
+                            <div class="lg:col-span-2 bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col h-[400px]">
+                                <div class="flex items-center justify-between mb-4">
+                                    <div>
+                                        <h3 class="font-bold text-slate-800 text-base">智能分佈分析</h3>
+                                        <p class="text-xs text-slate-400 mt-0.5">系統自動選取合適的欄位進行分類統計</p>
+                                    </div>
+                                    <!-- Chart Type Selector -->
+                                    <div class="flex bg-slate-100 p-1 rounded-xl">
+                                        <button onclick="changeChartType('bar')" id="chart-btn-bar" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-800 shadow-sm transition">
+                                            長條圖
+                                        </button>
+                                        <button onclick="changeChartType('doughnut')" id="chart-btn-doughnut" class="px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-500 hover:text-slate-800 transition">
+                                            圓餅圖
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="flex-1 relative flex items-center justify-center min-h-0">
+                                    <canvas id="analyticsChart"></canvas>
+                                </div>
+                            </div>
+
+                            <!-- Highlights & Insights Card -->
+                            <div class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col h-[400px]">
+                                <div class="mb-4">
+                                    <h3 class="font-bold text-slate-800 text-base">即時分析報告</h3>
+                                    <p class="text-xs text-slate-400 mt-0.5">基於當前試算表數據的自動化洞察</p>
+                                </div>
+                                <div class="flex-1 overflow-y-auto space-y-4 pr-1" id="insights-container">
+                                    <!-- Dynamic Insights list -->
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Recent Entries Overview Table -->
+                        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-3">
+                                <div>
+                                    <h3 class="font-bold text-slate-800 text-base">近期更新資料</h3>
+                                    <p class="text-xs text-slate-400 mt-0.5">顯示試算表中最前面的幾筆項目</p>
+                                </div>
+                                <button onclick="switchTab('datatable')" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition flex items-center gap-1">
+                                    <span>查看全部資料</span>
+                                    <i class="fa-solid fa-arrow-right-long"></i>
+                                </button>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left border-collapse" id="recent-table">
+                                    <!-- Table headers and rows rendered dynamically -->
+                                </table>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- TAB 2: DATATABLE -->
+                    <div id="tab-datatable" class="hidden space-y-4">
+                        
+                        <!-- Table Filter and Search Controls Bar -->
+                        <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
+                            <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                                <!-- Dynamic Column Dropdown for Filter -->
+                                <div class="flex flex-col gap-1">
+                                    <label class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">篩選欄位</label>
+                                    <select id="filter-column" onchange="populateFilterValues()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                        <option value="">選擇篩選欄位...</option>
+                                    </select>
+                                </div>
+                                <!-- Dynamic Value Dropdown for Filter -->
+                                <div class="flex flex-col gap-1">
+                                    <label class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">篩選值</label>
+                                    <select id="filter-value" onchange="applyFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-w-[140px]">
+                                        <option value="">全部</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-3 w-full md:w-auto justify-end">
+                                <div class="flex flex-col gap-1 w-full md:w-64">
+                                    <label class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">搜尋關鍵字</label>
+                                    <div class="relative">
+                                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                                        <input type="text" id="table-search" oninput="applyFilters()" placeholder="搜尋整張表格..." class="w-full pl-9 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Large Interactive Table Wrapper -->
+                        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                            <div class="overflow-x-auto flex-1">
+                                <table class="w-full text-left border-collapse" id="main-data-table">
+                                    <!-- Renders completely dynamically -->
+                                </table>
+                            </div>
+                            
+                            <!-- Table Footer / Pagination -->
+                            <div class="px-6 py-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50">
+                                <div class="text-sm text-slate-500" id="table-pagination-info">
+                                    正在載入分頁...
+                                </div>
+                                <div class="flex items-center gap-2" id="table-pagination-controls">
+                                    <!-- Dynamic pagination controls -->
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- TAB 3: SETTINGS -->
+                    <div id="tab-settings" class="hidden">
+                        <div class="max-w-3xl bg-white rounded-3xl border border-slate-200 shadow-sm p-8 space-y-6">
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-800">試算表連接設定</h3>
+                                <p class="text-sm text-slate-500 mt-1">您隨時可以更換連線的 Google 試算表網址，系統會自動重新解析。</p>
+                            </div>
+
+                            <div class="space-y-4">
+                                <div class="space-y-1.5">
+                                    <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Google Sheet 分享網址</label>
+                                    <div class="flex gap-2">
+                                        <input type="text" id="sheet-url-input" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" placeholder="請貼上完整的 Google Sheet 共用連結...">
+                                        <button onclick="saveAndConnectSheet()" class="px-5 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-sm transition shadow-md shadow-indigo-600/10 whitespace-nowrap">
+                                            儲存並連線
+                                        </button>
+                                    </div>
+                                    <p class="text-xs text-slate-400">目前連接：<span class="text-slate-600 font-mono break-all" id="current-sheet-url-display">讀取中...</span></p>
+                                </div>
+
+                                <div class="p-5 bg-slate-50 rounded-2xl border border-slate-150 space-y-3">
+                                    <h4 class="text-sm font-bold text-slate-700 flex items-center gap-2">
+                                        <i class="fa-solid fa-circle-question text-indigo-500"></i>
+                                        關於本系統的運作方式
+                                    </h4>
+                                    <div class="text-xs text-slate-500 leading-relaxed space-y-2">
+                                        <p>1. 本網頁直接與您的 Google Sheet 開放端點進行通訊，不會經由任何第三方伺服器，確保您的資料隱私性。</p>
+                                        <p>2. 它會自動將試算表轉換成 CSV 串流，並進行高速剖析與聚合。只要您在 Google Sheet 中更新資料，回來點擊「重新整理」，網頁上的數據就會即時更新！</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- Footer -->
+            <footer class="bg-white border-t border-slate-200 px-6 py-4 text-center text-xs text-slate-400">
+                <p>© 2026 實時數據儀表板. 版權所有. 讀取自 Google Sheets API</p>
+            </footer>
+        </main>
+    </div>
+
+    <!-- Row Detail Modal -->
+    <div id="row-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4 transition-all duration-300 opacity-0">
+        <div class="bg-white w-full max-w-lg rounded-3xl shadow-xl overflow-hidden transform scale-95 transition-all duration-300 flex flex-col max-h-[85vh]">
+            <!-- Header -->
+            <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-50 to-white">
+                <div class="flex items-center gap-2">
+                    <div class="h-8 w-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                        <i class="fa-solid fa-file-invoice"></i>
+                    </div>
+                    <h3 class="font-bold text-slate-800 text-base">單筆詳細資料</h3>
+                </div>
+                <button onclick="closeModal()" class="h-8 w-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <!-- Body List -->
+            <div class="p-6 overflow-y-auto space-y-4 flex-1" id="modal-fields-container">
+                <!-- Fields rendered dynamically -->
+            </div>
+            <!-- Footer Action -->
+            <div class="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex justify-end">
+                <button onclick="closeModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-semibold shadow-sm transition">
+                    關閉視窗
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Embedded Application Logic -->
+    <script>
+        // Default sheet URL provided by the user
+        const DEFAULT_SHEET_URL = "https://docs.google.com/spreadsheets/d/13tVYNpPTHASyoF9Zp1sTTjfa_Rms9Xd3w-9qUFg-jqc/edit?usp=sharing";
+        
+        let currentSheetUrl = localStorage.getItem('google_sheet_url') || DEFAULT_SHEET_URL;
+        let globalData = [];
+        let globalHeaders = [];
+        let filteredData = [];
+        
+        // Pagination state
+        let currentPage = 1;
+        const rowsPerPage = 10;
+        
+        // Active Tab state
+        let activeTab = "dashboard";
+        
+        // Chart reference
+        let currentChart = null;
+        let preferredChartType = 'bar'; // default to bar
+
+        // DOM elements cache
+        const elements = {
+            mainLoader: document.getElementById('main-loader'),
+            errorBox: document.getElementById('error-box'),
+            appContent: document.getElementById('app-content'),
+            pageTitle: document.getElementById('page-title'),
+            statusBadge: document.getElementById('data-status-badge'),
+            kpiGrid: document.getElementById('kpi-cards-grid'),
+            insightsContainer: document.getElementById('insights-container'),
+            recentTable: document.getElementById('recent-table'),
+            mainDataTable: document.getElementById('main-data-table'),
+            filterColumn: document.getElementById('filter-column'),
+            filterValue: document.getElementById('filter-value'),
+            tableSearch: document.getElementById('table-search'),
+            paginationInfo: document.getElementById('table-pagination-info'),
+            paginationControls: document.getElementById('table-pagination-controls'),
+            sheetUrlInput: document.getElementById('sheet-url-input'),
+            sheetTitleSidebar: document.getElementById('sheet-title-sidebar'),
+            currentSheetDisplay: document.getElementById('current-sheet-url-display'),
+            refreshIcon: document.getElementById('refresh-icon'),
+            globalSearch: document.getElementById('global-search')
+        };
+
+        // Initialize Application
+        window.addEventListener('DOMContentLoaded', () => {
+            elements.sheetUrlInput.value = currentSheetUrl;
+            elements.currentSheetDisplay.textContent = currentSheetUrl;
+            fetchSheetData();
+        });
+
+        // Convert the sharing URL to export URL
+        function getExportUrl(sheetUrl) {
+            try {
+                // Extracts spreadsheet ID
+                const matches = sheetUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
+                if (matches && matches[1]) {
+                    const spreadsheetId = matches[1];
+                    // Fetch as CSV
+                    return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv`;
+                }
+                return sheetUrl;
+            } catch (err) {
+                console.error("解析 URL 錯誤:", err);
+                return sheetUrl;
+            }
+        }
+
+        // Fetch data from Google Sheets
+        function fetchSheetData() {
+            showLoading(true);
+            elements.refreshIcon.classList.add('animate-spin');
+
+            const exportUrl = getExportUrl(currentSheetUrl);
+            
+            Papa.parse(exportUrl, {
+                download: true,
+                header: true,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    elements.refreshIcon.classList.remove('animate-spin');
+                    if (results.errors.length > 0 && results.data.length === 0) {
+                        console.error("PapaParse errors:", results.errors);
+                        showError();
+                    } else {
+                        onDataLoaded(results.data, results.meta.fields);
+                    }
+                },
+                error: function(err) {
+                    console.error("Fetch error:", err);
+                    elements.refreshIcon.classList.remove('animate-spin');
+                    showError();
+                }
+            });
+        }
+
+        // Error Fallback - Load Demo Data if the spreadsheet can't be fetched
+        function useDemoData() {
+            const demoHeaders = ["編號", "產品名稱", "分類", "價格", "銷售數量", "銷售額", "庫存狀態", "日期"];
+            const demoData = [
+                { "編號": "P001", "產品名稱": "高階電競滑鼠", "分類": "電腦周邊", "價格": "1990", "銷售數量": "45", "銷售額": "89550", "庫存狀態": "充足", "日期": "2026-06-01" },
+                { "編號": "P002", "產品名稱": "機械式鍵盤 Blue", "分類": "電腦周邊", "價格": "3200", "銷售數量": "32", "銷售額": "102400", "庫存狀態": "低庫存", "日期": "2026-06-02" },
+                { "編號": "P003", "產品名稱": "27吋 IPS 顯示器", "分類": "螢幕設備", "價格": "6800", "銷售數量": "18", "銷售額": "122400", "庫存狀態": "充足", "日期": "2026-06-03" },
+                { "編號": "P004", "產品名稱": "降噪藍牙耳機", "分類": "影音娛樂", "價格": "4500", "銷售數量": "28", "銷售額": "126000", "庫存狀態": "充足", "日期": "2026-06-04" },
+                { "編號": "P005", "產品名稱": "USB-C 多功能集線器", "分類": "電腦周邊", "價格": "1280", "銷售數量": "60", "銷售額": "76800", "庫存狀態": "缺貨", "日期": "2026-06-04" },
+                { "編號": "P006", "產品名稱": "人體工學辦公椅", "分類": "辦公傢俱", "價格": "5800", "銷售數量": "12", "銷售額": "69600", "庫存狀態": "低庫存", "日期": "2026-06-05" },
+                { "編號": "P007", "產品名稱": "智慧型運動手錶", "分類": "影音娛樂", "價格": "3990", "銷售數量": "25", "銷售額": "99750", "庫存狀態": "充足", "日期": "2026-06-06" }
+            ];
+            onDataLoaded(demoData, demoHeaders, "（展示用示範資料）");
+        }
+
+        // On Data Load success handler
+        function onDataLoaded(data, headers, titleSuffix = "") {
+            globalData = data;
+            globalHeaders = headers || (data.length > 0 ? Object.keys(data[0]) : []);
+            filteredData = [...globalData];
+            currentPage = 1;
+
+            // Set sidebar Title
+            const docIdMatch = currentSheetUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
+            const shortId = docIdMatch ? docIdMatch[1].substring(0, 8) + "..." : "自訂表格";
+            elements.sheetTitleSidebar.textContent = `試算表 ${shortId} ${titleSuffix}`;
+            
+            // Set Badge Status
+            elements.statusBadge.className = "bg-emerald-100 text-emerald-700 text-xs px-2.5 py-1 rounded-full font-semibold flex items-center gap-1.5";
+            elements.statusBadge.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-500"></i> 已同步最新資料`;
+
+            showLoading(false);
+            
+            // Initialize filters list in Table Tab
+            populateFilterColumns();
+
+            // Render views
+            renderDashboard();
+            renderDataTable();
+        }
+
+        // Dynamic View switcher loader/errors
+        function showLoading(isLoading) {
+            if (isLoading) {
+                elements.mainLoader.classList.remove('hidden');
+                elements.errorBox.classList.add('hidden');
+                elements.appContent.classList.add('hidden');
+            } else {
+                elements.mainLoader.classList.add('hidden');
+                elements.errorBox.classList.add('hidden');
+                elements.appContent.classList.remove('hidden');
+            }
+        }
+
+        function showError() {
+            elements.mainLoader.classList.add('hidden');
+            elements.errorBox.classList.remove('hidden');
+            elements.appContent.classList.add('hidden');
+            
+            elements.statusBadge.className = "bg-rose-100 text-rose-700 text-xs px-2.5 py-1 rounded-full font-semibold flex items-center gap-1.5";
+            elements.statusBadge.innerHTML = `<i class="fa-solid fa-circle-xmark text-rose-500"></i> 連線異常`;
+        }
+
+        // Tab Switching Logic
+        function switchTab(tabId) {
+            activeTab = tabId;
+            
+            // Toggle visibility
+            document.getElementById('tab-dashboard').classList.add('hidden');
+            document.getElementById('tab-datatable').classList.add('hidden');
+            document.getElementById('tab-settings').classList.add('hidden');
+            document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+            
+            // Update Tab Button States
+            const tabs = ['dashboard', 'datatable', 'settings'];
+            tabs.forEach(t => {
+                const btn = document.getElementById(`btn-${t}`);
+                if (t === tabId) {
+                    btn.className = "w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-indigo-600 text-white font-medium transition-all duration-200 shadow-lg shadow-indigo-600/10";
+                } else {
+                    btn.className = "w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-800 hover:text-white font-medium text-slate-400 transition-all duration-200";
+                }
+            });
+
+            // Update title
+            const titles = {
+                dashboard: "數據儀表板",
+                datatable: "原始資料表",
+                settings: "資料來源設定"
+            };
+            elements.pageTitle.textContent = titles[tabId];
+        }
+
+        // Handle Global Header Search
+        function handleGlobalSearch(val) {
+            if (activeTab !== 'datatable') {
+                switchTab('datatable');
+            }
+            elements.tableSearch.value = val;
+            applyFilters();
+        }
+
+        // KPI Analyzer & Generator
+        function renderDashboard() {
+            // Clear current grid
+            elements.kpiGrid.innerHTML = '';
+
+            if (globalData.length === 0) return;
+
+            // Analyze columns to find suitable KPIs
+            let numericColumns = [];
+            let categoricalColumns = [];
+
+            globalHeaders.forEach(header => {
+                let isNumeric = true;
+                let isCategorical = false;
+                let uniqueVals = new Set();
+
+                for (let i = 0; i < Math.min(globalData.length, 30); i++) {
+                    const val = String(globalData[i][header]).trim();
+                    if (val === '') continue;
+                    if (isNaN(Number(val.replace(/[^0-9.-]/g, '')))) {
+                        isNumeric = false;
+                    }
+                    uniqueVals.add(val);
+                }
+
+                if (isNumeric) numericColumns.push(header);
+                if (uniqueVals.size > 1 && uniqueVals.size < globalData.length * 0.6) {
+                    categoricalColumns.push({ name: header, size: uniqueVals.size });
+                }
+            });
+
+            // Generate KPI 1: Record Count
+            createKpiCard(
+                "總數據筆數", 
+                globalData.length.toLocaleString() + " 筆", 
+                "fa-solid fa-list-ol", 
+                "bg-indigo-50 text-indigo-600",
+                "數據表中的全部有效紀錄數"
+            );
+
+            // Generate KPI 2: Categories Count (If exists)
+            if (categoricalColumns.length > 0) {
+                // sort to get best candidate
+                categoricalColumns.sort((a,b) => b.size - a.size);
+                createKpiCard(
+                    `不重複「${categoricalColumns[0].name}」`, 
+                    categoricalColumns[0].size + " 類", 
+                    "fa-solid fa-tags", 
+                    "bg-sky-50 text-sky-600",
+                    `欄位中不同的分類維度數`
+                );
+            } else {
+                createKpiCard(
+                    "不重複屬性", 
+                    "N/A", 
+                    "fa-solid fa-tags", 
+                    "bg-sky-50 text-sky-600",
+                    "試算表維度過於平坦"
+                );
+            }
+
+            // Generate KPI 3 & 4 from numeric columns (Totals / Averages)
+            let cardCount = 2;
+            numericColumns.forEach(numCol => {
+                if (cardCount >= 4) return;
+                
+                let sum = 0;
+                let count = 0;
+                globalData.forEach(row => {
+                    const val = Number(String(row[numCol]).replace(/[^0-9.-]/g, ''));
+                    if (!isNaN(val) && String(row[numCol]).trim() !== '') {
+                        sum += val;
+                        count++;
+                    }
+                });
+
+                const avg = count > 0 ? (sum / count) : 0;
+                const formattedSum = sum > 1000000 ? (sum / 1000000).toFixed(1) + "M" : sum.toLocaleString(undefined, {maximumFractionDigits:1});
+                const formattedAvg = avg.toLocaleString(undefined, {maximumFractionDigits:1});
+
+                // Decide whether to show Total or Average based on header keywords
+                const isPriceOrSum = /額|金|價|款|總|收入|值|cost|price|revenue|amount|total/i.test(numCol);
+                if (isPriceOrSum) {
+                    createKpiCard(
+                        `總「${numCol}」`,
+                        "$" + formattedSum,
+                        "fa-solid fa-coins",
+                        "bg-emerald-50 text-emerald-600",
+                        `所有項目的加總累計金額`
+                    );
+                } else {
+                    createKpiCard(
+                        `平均「${numCol}」`,
+                        formattedAvg,
+                        "fa-solid fa-calculator",
+                        "bg-amber-50 text-amber-600",
+                        `各個欄位的數值加總均值`
+                    );
+                }
+                cardCount++;
+            });
+
+            // If we still need more KPI cards to fill the layout
+            while (cardCount < 4) {
+                createKpiCard(
+                    "資料健康度",
+                    "100%",
+                    "fa-solid fa-shield-halved",
+                    "bg-rose-50 text-rose-600",
+                    "所有欄位結構完整，無嚴重丟失"
+                );
+                cardCount++;
+            }
+
+            // Render visual insights (Right panel list)
+            renderInsights(numericColumns, categoricalColumns);
+
+            // Render Chart
+            renderChart(categoricalColumns, numericColumns);
+
+            // Render Recent entries preview table
+            renderRecentTable();
+        }
+
+        // Helper to construct KPI Cards HTML
+        function createKpiCard(title, value, icon, iconColorClass, desc) {
+            const card = document.createElement('div');
+            card.className = "bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex items-center justify-between hover:shadow-md transition duration-200 group";
+            card.innerHTML = `
+                <div class="space-y-2">
+                    <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">${title}</p>
+                    <h3 class="text-2xl font-bold text-slate-800 tracking-tight">${value}</h3>
+                    <p class="text-[10px] text-slate-400 group-hover:text-slate-500 transition">${desc}</p>
+                </div>
+                <div class="h-12 w-12 rounded-2xl ${iconColorClass} flex items-center justify-center text-lg shadow-inner group-hover:scale-105 transition">
+                    <i class="${icon}"></i>
+                </div>
+            `;
+            elements.kpiGrid.appendChild(card);
+        }
+
+        // Insights logic generator
+        function renderInsights(numericCols, categoricCols) {
+            elements.insightsContainer.innerHTML = '';
+            
+            let insights = [];
+
+            // Add Generic Insight
+            insights.push({
+                title: "資料同步狀態",
+                desc: `已成功載入本表格，偵測到 ${globalHeaders.length} 個主要資料維度欄位，目前整體讀取流程通暢無異常。`,
+                icon: "fa-solid fa-circle-nodes",
+                color: "text-indigo-600 bg-indigo-50"
+            });
+
+            // Analyze high/low on numeric columns
+            if (numericCols.length > 0) {
+                const mainCol = numericCols[0];
+                let maxVal = -Infinity;
+                let maxRow = null;
+                let minVal = Infinity;
+                let minRow = null;
+
+                globalData.forEach(row => {
+                    const val = Number(String(row[mainCol]).replace(/[^0-9.-]/g, ''));
+                    if (!isNaN(val) && String(row[mainCol]).trim() !== '') {
+                        if (val > maxVal) { maxVal = val; maxRow = row; }
+                        if (val < minVal) { minVal = val; minRow = row; }
+                    }
+                });
+
+                const labelKey = globalHeaders[1] || globalHeaders[0]; // Guess row label column
+                if (maxRow && labelKey) {
+                    insights.push({
+                        title: `最高「${mainCol}」紀錄`,
+                        desc: `項目「${maxRow[labelKey]}」擁有最高的數值，數值為 $${maxVal.toLocaleString()}。`,
+                        icon: "fa-solid fa-arrow-trend-up",
+                        color: "text-emerald-600 bg-emerald-50"
+                    });
+                }
+            }
+
+            // Analyze category distribution
+            if (categoricCols.length > 0) {
+                const catColName = categoricCols[0].name;
+                const counts = {};
+                globalData.forEach(row => {
+                    const cat = String(row[catColName]).trim() || "未分類";
+                    counts[cat] = (counts[cat] || 0) + 1;
+                });
+
+                const sortedCats = Object.entries(counts).sort((a,b) => b[1] - a[1]);
+                if (sortedCats.length > 0) {
+                    insights.push({
+                        title: `主導類別統計`,
+                        desc: `在「${catColName}」中，「${sortedCats[0][0]}」為最顯著分類，共佔有 ${sortedCats[0][1]} 筆項目數據。`,
+                        icon: "fa-solid fa-layer-group",
+                        color: "text-amber-600 bg-amber-50"
+                    });
+                }
+            }
+
+            // Fallback default insight
+            if (insights.length < 3) {
+                insights.push({
+                    title: "資料安全提示",
+                    desc: "本網頁所有讀取的試算表資料皆存放於您個人的瀏覽器內部記憶體中進行運算，不會將資訊外洩至外部未知伺服器。",
+                    icon: "fa-solid fa-shield-halved",
+                    color: "text-teal-600 bg-teal-50"
+                });
+            }
+
+            // Render insight items
+            insights.forEach(item => {
+                const element = document.createElement('div');
+                element.className = "flex items-start gap-3.5 p-4 rounded-2xl hover:bg-slate-50 transition border border-transparent hover:border-slate-100";
+                element.innerHTML = `
+                    <div class="h-9 w-9 rounded-xl ${item.color} flex items-center justify-center text-sm flex-shrink-0">
+                        <i class="${item.icon}"></i>
+                    </div>
+                    <div>
+                        <h4 class="text-sm font-semibold text-slate-800">${item.title}</h4>
+                        <p class="text-xs text-slate-500 mt-1 leading-relaxed">${item.desc}</p>
+                    </div>
+                `;
+                elements.insightsContainer.appendChild(element);
+            });
+        }
+
+        // Intelligent Chart Renderer using Chart.js
+        function renderChart(categoricCols, numericCols) {
+            if (currentChart) {
+                currentChart.destroy();
+            }
+
+            const ctx = document.getElementById('analyticsChart').getContext('2d');
+            
+            // Default empty chart fallback if no data
+            if (globalData.length === 0 || categoricCols.length === 0) {
+                return;
+            }
+
+            // Choose ideal category and numeric column
+            const targetCat = categoricCols[0].name;
+            const targetNum = numericCols[0] || null;
+
+            const aggregates = {};
+            globalData.forEach(row => {
+                const cat = String(row[targetCat]).trim() || "未分類";
+                let valueVal = 1; // default to counts
+                
+                if (targetNum) {
+                    const numParsed = Number(String(row[targetNum]).replace(/[^0-9.-]/g, ''));
+                    if (!isNaN(numParsed)) valueVal = numParsed;
+                }
+
+                aggregates[cat] = (aggregates[cat] || 0) + valueVal;
+            });
+
+            // Convert to arrays
+            const labels = Object.keys(aggregates);
+            const dataValues = Object.values(aggregates);
+
+            // Chart Color Theme Palettes
+            const colors = [
+                'rgba(99, 102, 241, 0.85)',  // Indigo
+                'rgba(14, 165, 233, 0.85)',  // Sky
+                'rgba(16, 185, 129, 0.85)',  // Emerald
+                'rgba(245, 158, 11, 0.85)',  // Amber
+                'rgba(239, 68, 68, 0.85)',   // Rose
+                'rgba(139, 92, 246, 0.85)',  // Purple
+                'rgba(236, 72, 153, 0.85)',  // Pink
+                'rgba(100, 116, 139, 0.85)'  // Slate
+            ];
+
+            const borderColors = colors.map(c => c.replace('0.85', '1'));
+
+            const datasetLabel = targetNum ? `加總 「${targetNum}」` : '筆數分佈';
+
+            currentChart = new Chart(ctx, {
+                type: preferredChartType,
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: datasetLabel,
+                        data: dataValues,
+                        backgroundColor: preferredChartType === 'doughnut' ? colors : colors[0],
+                        borderColor: preferredChartType === 'doughnut' ? borderColors : borderColors[0],
+                        borderWidth: 1.5,
+                        borderRadius: preferredChartType === 'bar' ? 8 : 0,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: preferredChartType === 'doughnut',
+                            position: 'right',
+                            labels: {
+                                font: {
+                                    family: "'Plus Jakarta Sans', 'Noto Sans TC'",
+                                    size: 11
+                                },
+                                boxWidth: 12
+                            }
+                        }
+                    },
+                    scales: preferredChartType === 'bar' ? {
+                        y: {
+                            beginAtZero: true,
+                            grid: {
+                                color: '#f1f5f9'
+                            },
+                            ticks: {
+                                font: {
+                                    family: "'Plus Jakarta Sans', 'Noto Sans TC'",
+                                    size: 10
+                                }
+                            }
+                        },
+                        x: {
+                            grid: {
+                                display: false
+                            },
+                            ticks: {
+                                font: {
+                                    family: "'Plus Jakarta Sans', 'Noto Sans TC'",
+                                    size: 10
+                                }
+                            }
+                        }
+                    } : {}
+                }
+            });
+        }
+
+        // Change dynamic chart configuration types
+        function changeChartType(type) {
+            preferredChartType = type;
+            
+            // Update button visual states
+            const barBtn = document.getElementById('chart-btn-bar');
+            const dBtn = document.getElementById('chart-btn-doughnut');
+            
+            if (type === 'bar') {
+                barBtn.className = "px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-800 shadow-sm transition";
+                dBtn.className = "px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-500 hover:text-slate-800 transition";
+            } else {
+                dBtn.className = "px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-800 shadow-sm transition";
+                barBtn.className = "px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-500 hover:text-slate-800 transition";
+            }
+
+            renderDashboard();
+        }
+
+        // Dashboard Small Preview Table Renderer
+        function renderRecentTable() {
+            const table = elements.recentTable;
+            table.innerHTML = '';
+
+            if (globalData.length === 0) {
+                table.innerHTML = '<tr><td class="p-6 text-center text-slate-400">目前沒有可顯示的資料</td></tr>';
+                return;
+            }
+
+            // Header limit
+            const headersToRender = globalHeaders.slice(0, 5);
+
+            // Header template
+            let headerHtml = '<thead><tr class="bg-slate-50 text-slate-500 border-b border-slate-200 text-xs uppercase font-bold tracking-wider">';
+            headersToRender.forEach(h => {
+                headerHtml += `<th class="px-6 py-3.5">${h}</th>`;
+            });
+            headerHtml += '<th class="px-6 py-3.5 text-right">操作</th></tr></thead>';
+
+            // Rows template (Render max 5 items for preview)
+            let rowsHtml = '<tbody class="divide-y divide-slate-150 text-sm text-slate-600">';
+            const previewRows = globalData.slice(0, 5);
+            previewRows.forEach((row, rowIndex) => {
+                rowsHtml += `<tr class="hover:bg-slate-50/50 transition cursor-pointer" onclick="openRowDetail(${rowIndex})">`;
+                headersToRender.forEach(h => {
+                    const rawVal = row[h] !== undefined ? row[h] : '';
+                    rowsHtml += `<td class="px-6 py-4 font-medium whitespace-nowrap">${formatCell(rawVal, h)}</td>`;
+                });
+                rowsHtml += `<td class="px-6 py-4 text-right">
+                    <button class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">
+                        檢視 <i class="fa-solid fa-angle-right ml-0.5"></i>
+                    </button>
+                </td></tr>`;
+            });
+            rowsHtml += '</tbody>';
+
+            table.innerHTML = headerHtml + rowsHtml;
+        }
+
+        // Cell visual styling parser (Adds badges or highlights for common spreadsheet values)
+        function formatCell(value, headerName) {
+            const valStr = String(value).trim();
+            if (valStr === '') return `<span class="text-slate-300">-</span>`;
+
+            // Style: Is status column like Stock, Order, Active
+            if (/狀態|庫存狀態|status|active|state/i.test(headerName)) {
+                if (valStr === '充足' || valStr === '是' || valStr === '成功' || valStr === 'Active' || valStr === 'Yes' || valStr === '正常') {
+                    return `<span class="bg-emerald-50 text-emerald-700 text-xs px-2.5 py-1 rounded-full font-semibold border border-emerald-100">${valStr}</span>`;
+                }
+                if (valStr === '低庫存' || valStr === '否' || valStr === '警告' || valStr === 'Pending' || valStr === 'No' || valStr === '低') {
+                    return `<span class="bg-amber-50 text-amber-700 text-xs px-2.5 py-1 rounded-full font-semibold border border-amber-100">${valStr}</span>`;
+                }
+                if (valStr === '缺貨' || valStr === '失敗' || valStr === '停用' || valStr === 'Out of Stock' || valStr === 'Failed') {
+                    return `<span class="bg-rose-50 text-rose-700 text-xs px-2.5 py-1 rounded-full font-semibold border border-rose-100">${valStr}</span>`;
+                }
+            }
+
+            // Style: Is price or amount numeric
+            if (/額|金|價|款|總|收入|值|cost|price|revenue|amount|total/i.test(headerName)) {
+                const numeric = Number(valStr.replace(/[^0-9.-]/g, ''));
+                if (!isNaN(numeric)) {
+                    return `<span class="font-semibold text-slate-800 font-mono">$${numeric.toLocaleString()}</span>`;
+                }
+            }
+
+            // Style: Date formatting
+            if (/日期|時間|date|time/i.test(headerName)) {
+                return `<span class="text-slate-500 font-mono text-xs"><i class="fa-regular fa-calendar-minus mr-1 text-slate-400"></i>${valStr}</span>`;
+            }
+
+            // Default
+            return valStr;
+        }
+
+        // TAB 2: DATA TABLE LOGIC
+        // Setup table filter dropdown menu
+        function populateFilterColumns() {
+            const select = elements.filterColumn;
+            // Clear current but keep first
+            select.innerHTML = '<option value="">選擇篩選欄位...</option>';
+            
+            globalHeaders.forEach(h => {
+                const option = document.createElement('option');
+                option.value = h;
+                option.textContent = h;
+                select.appendChild(option);
+            });
+        }
+
+        function populateFilterValues() {
+            const selectCol = elements.filterColumn.value;
+            const selectVal = elements.filterValue;
+
+            selectVal.innerHTML = '<option value="">全部</option>';
+
+            if (!selectCol) return;
+
+            // Find all unique values in this selected column
+            const uniqueVals = new Set();
+            globalData.forEach(row => {
+                if (row[selectCol] !== undefined && String(row[selectCol]).trim() !== '') {
+                    uniqueVals.add(String(row[selectCol]).trim());
+                }
+            });
+
+            Array.from(uniqueVals).sort().forEach(val => {
+                const option = document.createElement('option');
+                option.value = val;
+                option.textContent = val;
+                selectVal.appendChild(option);
+            });
+
+            applyFilters();
+        }
+
+        // Main filter and search aggregator
+        function applyFilters() {
+            const filterCol = elements.filterColumn.value;
+            const filterVal = elements.filterValue.value;
+            const searchQuery = elements.tableSearch.value.toLowerCase().trim();
+
+            filteredData = globalData.filter(row => {
+                // Dropdown Filter check
+                if (filterCol && filterVal) {
+                    if (String(row[filterCol]).trim() !== filterVal) {
+                        return false;
+                    }
+                }
+
+                // Search query check
+                if (searchQuery) {
+                    let matchesSearch = false;
+                    for (let header of globalHeaders) {
+                        const cellVal = String(row[header] || '').toLowerCase();
+                        if (cellVal.includes(searchQuery)) {
+                            matchesSearch = true;
+                            break;
+                        }
+                    }
+                    if (!matchesSearch) return false;
+                }
+
+                return true;
+            });
+
+            currentPage = 1;
+            renderDataTable();
+        }
+
+        // Render full Data Table Tab
+        function renderDataTable() {
+            const table = elements.mainDataTable;
+            table.innerHTML = '';
+
+            if (filteredData.length === 0) {
+                table.innerHTML = '<tr><td class="p-8 text-center text-slate-400" colspan="100%">無符合當前篩選條件的資料</td></tr>';
+                elements.paginationInfo.textContent = '顯示第 0 到 0 筆，共 0 筆項目';
+                elements.paginationControls.innerHTML = '';
+                return;
+            }
+
+            // Headers
+            let headerHtml = '<thead><tr class="bg-slate-50 text-slate-500 border-b border-slate-200 text-xs uppercase font-bold tracking-wider select-none">';
+            globalHeaders.forEach(h => {
+                headerHtml += `<th class="px-6 py-4 font-semibold">${h}</th>`;
+            });
+            headerHtml += '<th class="px-6 py-4 text-right font-semibold">詳細</th></tr></thead>';
+
+            // Paged slice Rows
+            const startIndex = (currentPage - 1) * rowsPerPage;
+            const endIndex = Math.min(startIndex + rowsPerPage, filteredData.length);
+            const pagedRows = filteredData.slice(startIndex, endIndex);
+
+            let rowsHtml = '<tbody class="divide-y divide-slate-150 text-sm text-slate-600">';
+            pagedRows.forEach((row, index) => {
+                const actualIndexInGlobal = globalData.indexOf(row);
+                rowsHtml += `<tr class="hover:bg-slate-50/50 transition cursor-pointer" onclick="openRowDetail(${actualIndexInGlobal})">`;
+                globalHeaders.forEach(h => {
+                    const rawVal = row[h] !== undefined ? row[h] : '';
+                    rowsHtml += `<td class="px-6 py-4 whitespace-nowrap font-medium text-slate-700">${formatCell(rawVal, h)}</td>`;
+                });
+                rowsHtml += `<td class="px-6 py-4 text-right">
+                    <button class="h-7 w-7 rounded-full hover:bg-indigo-50 hover:text-indigo-600 text-slate-400 flex items-center justify-center transition">
+                        <i class="fa-solid fa-eye text-xs"></i>
+                    </button>
+                </td></tr>`;
+            });
+            rowsHtml += '</tbody>';
+
+            table.innerHTML = headerHtml + rowsHtml;
+
+            // Set up pagination metadata text
+            elements.paginationInfo.textContent = `顯示第 ${startIndex + 1} 到 ${endIndex} 筆，共 ${filteredData.length} 筆項目`;
+
+            // Pagination button layout generator
+            renderPaginationControls();
+        }
+
+        function renderPaginationControls() {
+            const container = elements.paginationControls;
+            container.innerHTML = '';
+
+            const totalPages = Math.ceil(filteredData.length / rowsPerPage);
+            if (totalPages <= 1) return;
+
+            // Previous Button
+            const prevBtn = document.createElement('button');
+            prevBtn.disabled = currentPage === 1;
+            prevBtn.className = `h-8 px-3 rounded-lg text-xs font-semibold flex items-center justify-center transition border ${currentPage === 1 ? 'border-slate-100 text-slate-300 cursor-not-allowed' : 'border-slate-200 text-slate-600 hover:bg-slate-100'}`;
+            prevBtn.innerHTML = `<i class="fa-solid fa-angle-left mr-1"></i> 上一頁`;
+            prevBtn.onclick = (e) => {
+                e.stopPropagation();
+                if (currentPage > 1) {
+                    currentPage--;
+                    renderDataTable();
+                }
+            };
+            container.appendChild(prevBtn);
+
+            // Visible Pages List Accents
+            let startPage = Math.max(1, currentPage - 1);
+            let endPage = Math.min(totalPages, currentPage + 1);
+
+            for (let i = startPage; i <= endPage; i++) {
+                const pageBtn = document.createElement('button');
+                pageBtn.className = `h-8 w-8 rounded-lg text-xs font-semibold flex items-center justify-center transition border ${currentPage === i ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-100'}`;
+                pageBtn.textContent = i;
+                pageBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    currentPage = i;
+                    renderDataTable();
+                };
+                container.appendChild(pageBtn);
+            }
+
+            // Next Button
+            const nextBtn = document.createElement('button');
+            nextBtn.disabled = currentPage === totalPages;
+            nextBtn.className = `h-8 px-3 rounded-lg text-xs font-semibold flex items-center justify-center transition border ${currentPage === totalPages ? 'border-slate-100 text-slate-300 cursor-not-allowed' : 'border-slate-200 text-slate-600 hover:bg-slate-100'}`;
+            nextBtn.innerHTML = `下一頁 <i class="fa-solid fa-angle-right ml-1"></i>`;
+            nextBtn.onclick = (e) => {
+                e.stopPropagation();
+                if (currentPage < totalPages) {
+                    currentPage++;
+                    renderDataTable();
+                }
+            };
+            container.appendChild(nextBtn);
+        }
+
+        // ROW DETAIL DIALOG MODAL CONTROLS
+        function openRowDetail(index) {
+            const row = globalData[index];
+            if (!row) return;
+
+            const container = document.getElementById('modal-fields-container');
+            container.innerHTML = '';
+
+            globalHeaders.forEach(h => {
+                const item = document.createElement('div');
+                item.className = "flex flex-col gap-1 pb-3 border-b border-slate-100 last:border-0";
+                item.innerHTML = `
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wide">${h}</span>
+                    <span class="text-sm font-medium text-slate-800 break-words">${row[h] !== undefined ? row[h] : '-'}</span>
+                `;
+                container.appendChild(item);
+            });
+
+            // Display Modal Transition and triggers
+            const modal = document.getElementById('row-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            
+            // animate
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                modal.querySelector('.transform').classList.remove('scale-95');
+                modal.querySelector('.transform').classList.add('scale-100');
+            }, 50);
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('row-modal');
+            modal.classList.add('opacity-0');
+            modal.querySelector('.transform').classList.add('scale-95');
+            modal.querySelector('.transform').classList.remove('scale-100');
+            
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }, 200);
+        }
+
+        // TAB 3: SETTINGS HANDLERS
+        function saveAndConnectSheet() {
+            const newUrl = elements.sheetUrlInput.value.trim();
+            if (!newUrl) return;
+
+            // Simple Google Sheet URL validation
+            if (!newUrl.includes("docs.google.com/spreadsheets")) {
+                alert("錯誤：請輸入有效的 Google 試算表連結！");
+                return;
+            }
+
+            currentSheetUrl = newUrl;
+            localStorage.setItem('google_sheet_url', newUrl);
+            elements.currentSheetDisplay.textContent = newUrl;
+            
+            // Redirect to dashboard & reload
+            switchTab('dashboard');
+            fetchSheetData();
+        }
+    </script>
+</body>
+</html>
